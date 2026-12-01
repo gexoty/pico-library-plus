@@ -29,9 +29,24 @@ def inspect(apk,package,version,code,bt,java):
     signer(java,bt,'verify','--verbose','--print-certs',apk)
     run([tool(bt,'zipalign'),'-c','-P','16','4',apk])
     return run([tool(bt,'aapt'),'dump','xmltree',apk,'AndroidManifest.xml'])
-def components(xml):
+def components(xml, system=False):
     # Compare every component subtree, including filters, metadata and permissions.
     lines=xml.splitlines(); result=[]; active=False; indent=0
+    # Validate the sole intentional component difference before canonicalizing it.
+    blocks=re.split(r'(?m)(?=^\s*E: (?:activity|activity-alias|service|receiver|provider)\b)',xml)
+    webapp=[b for b in blocks if '="com.pvr.appmanager.datacache.webapp.WebAppProvider"' in b]
+    assert len(webapp)==1, 'Expected exactly one WebAppProvider'
+    block=webapp[0]
+    package=PACKAGES['system' if system else 'standalone']
+    permission='pico.permission.access.appmanager.webapp' if system else package+'.permission.WEBAPP'
+    assert re.search(r'android:permission[^\n]*="'+re.escape(permission)+r'"',block), 'Wrong WebAppProvider permission'
+    assert re.search(r'android:authorities[^\n]*="'+re.escape(package+'.webapp.provider')+r'"',block), 'Wrong WebAppProvider authority'
+    exported='0xffffffff' if system else '0x0'
+    assert re.search(r'android:exported[^\n]*=\(type 0x12\)'+exported+r'\s*(?:\n|$)',block), 'Wrong WebAppProvider export'
+    normalized=block.replace('pico.permission.access.appmanager.webapp','com.pvr.appmanager.permission.WEBAPP')
+    if system:
+        normalized=re.sub(r'(android:exported[^\n]*=\(type 0x12\))0xffffffff',r'\g<1>0x0',normalized)
+    lines=xml.replace(block,normalized).splitlines()
     for line in lines:
         n=len(line)-len(line.lstrip())
         if active and n<=indent: active=False
@@ -86,11 +101,11 @@ def main():
         dest=out/(f'PicoLibrary-v{version}.apk' if variant=='standalone' else f'PicoLibrary-System-v{version}.apk')
         signer(java,bt,'sign','--ks',keystore,'--ks-key-alias',alias,'--ks-pass','env:ANDROID_KEYSTORE_PASSWORD','--key-pass','env:ANDROID_KEY_PASSWORD','--out',dest,src)
         manifests[variant]=inspect(dest,package,version,code,bt,java);apks[variant]=dest
-    assert components(manifests['standalone'])==components(manifests['system']), 'Manifest component regression between variants'
+    assert components(manifests['standalone'])==components(manifests['system'],system=True), 'Manifest component regression between variants'
     certificates=[re.search(r'Signer #1 certificate SHA-256 digest: (\w+)',signer(java,bt,'verify','--print-certs',a)).group(1) for a in apks.values()]
     assert certificates[0]==certificates[1]
     archive=out/f'PicoLibrary-Magisk-v{version}.zip';pack(apks['system'],archive,version,code)
-    (out/'SHA256SUMS.txt').write_text(''.join(f'{hashlib.sha256(a.read_bytes()).hexdigest()}  {a.name}\n' for a in [apks['standalone'],archive]),encoding='utf-8')
+    (out/'SHA256SUMS.txt').write_text(''.join(f'{hashlib.sha256(a.read_bytes()).hexdigest()}  {a.name}\n' for a in [apks['standalone'],apks['system'],archive]),encoding='utf-8')
     (out/'verification.json').write_text(json.dumps({'version':version,'versionCode':code,'signing':'developer' if args.keystore else 'android-debug','certificate_sha256':certificates[0],'device_tested':False,'packages':PACKAGES,'magisk':'verified','components':'equal'},indent=2))
     print('Both signed APKs and Magisk ZIP verified:',out)
 if __name__=='__main__': main()

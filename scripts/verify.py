@@ -7,6 +7,15 @@ assert ns+'sharedUserId' not in root.attrib
 authorities=[p.get(ns+'authorities') for p in root.find('application').findall('provider')]
 assert len(set(authorities))==len(authorities) and all(a.startswith(package+'.') for a in authorities)
 assert package+'.shizuku' in authorities
+webapp=root.find("application/provider[@"+ns+"name='com.pvr.appmanager.datacache.webapp.WebAppProvider']")
+assert webapp is not None
+system=package=='com.pvr.appmanager'
+webapp_permission='pico.permission.access.appmanager.webapp' if system else package+'.permission.WEBAPP'
+assert webapp.get(ns+'authorities')==package+'.webapp.provider'
+assert webapp.get(ns+'exported')==('true' if system else 'false')
+assert webapp.get(ns+'permission')==webapp_permission
+declaration=root.find("permission[@"+ns+"name='"+webapp_permission+"']")
+assert declaration is not None and declaration.get(ns+'protectionLevel')=='signatureOrSystem'
 for p in (decoded/'smali').rglob('*.smali'):
     assert package=='com.pvr.appmanager' or 'content://com.pvr.appmanager.' not in p.read_text(encoding='utf-8'),'Old internal URI: '+str(p)
 permissions=[p.get(ns+'name') for p in root.findall('uses-permission')];assert 'android.permission.FORCE_STOP_PACKAGES' in permissions

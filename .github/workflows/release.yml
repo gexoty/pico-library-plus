@@ -68,4 +68,4 @@ jobs:
           cd artifacts
           sha256sum --check SHA256SUMS.txt
           python -c "import json;from pathlib import Path;r=json.loads(Path('verification.json').read_text());assert r['signing']=='android-debug'"
-          gh release create "$RELEASE_TAG" --verify-tag --title "Pico Library $RELEASE_TAG" --notes 'Две сборки проверены на хосте. Совместимость системной замены с прошивкой проверяется отдельно.' PicoLibrary-v*.apk PicoLibrary-Magisk-v*.zip SHA256SUMS.txt
+          gh release create "$RELEASE_TAG" --verify-tag --title "Pico Library $RELEASE_TAG" --notes 'Две сборки проверены на хосте. Совместимость системной замены с прошивкой проверяется отдельно.' PicoLibrary*.apk PicoLibrary-Magisk-v*.zip SHA256SUMS.txt

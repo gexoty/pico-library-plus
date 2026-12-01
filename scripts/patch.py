@@ -9,6 +9,25 @@ I='Lcom/gexoty/picolibrary/LibraryIntegrations;'
 ANDROID='{http://schemas.android.com/apk/res/android}'
 ET.register_namespace('android',ANDROID[1:-1])
 
+WEBAPP_PERMISSION='pico.permission.access.appmanager.webapp'
+WEBAPP_PROVIDER=OLD+'.datacache.webapp.WebAppProvider'
+
+def permission_mapping(root, application_id):
+    # A system replacement must keep the permission requested by PICO Browser.
+    return {p.get(ANDROID+'name'):application_id+'.permission.'+('WEBAPP' if 'webapp' in p.get(ANDROID+'name') else 'HIDELIST')
+            for p in root.findall('permission')
+            if not (application_id == OLD and p.get(ANDROID+'name') == WEBAPP_PERMISSION)}
+
+def configure_providers(app, variant):
+    for provider in app.findall('provider'):
+        name=provider.get(ANDROID+'name')
+        if name == WEBAPP_PROVIDER and variant == 'system':
+            assert provider.get(ANDROID+'authorities') == OLD+'.webapp.provider'
+            assert provider.get(ANDROID+'permission') == WEBAPP_PERMISSION
+            provider.set(ANDROID+'exported','true')
+        elif name in [WEBAPP_PROVIDER, OLD+'.datacache.backlist.HideListProvider']:
+            provider.set(ANDROID+'exported','false')
+
 def transform(decoded, variant="standalone", version_name=None, version_code=None):
     application_id = OLD if variant == "system" else NEW
     decoded=Path(decoded);changes=[]
@@ -36,8 +55,7 @@ def transform(decoded, variant="standalone", version_name=None, version_code=Non
     for provider in app.findall('provider'):
         authority=provider.get(ANDROID+'authorities','')
         if authority.startswith(OLD):mapping[authority]=application_id+authority[len(OLD):]
-    for perm in root.findall('permission'):
-        name=perm.get(ANDROID+'name');mapping[name]=application_id+'.permission.'+('WEBAPP' if 'webapp' in name else 'HIDELIST')
+    mapping.update(permission_mapping(root, application_id))
     for el in root.iter():
         for key,value in list(el.attrib.items()):
             if value in mapping:el.set(key,mapping[value])
@@ -48,10 +66,8 @@ def transform(decoded, variant="standalone", version_name=None, version_code=Non
     ET.SubElement(app,'meta-data',{ANDROID+'name':'moe.shizuku.client.V3_SUPPORT',ANDROID+'value':'true'})
     settings=ET.SubElement(app,'activity',{ANDROID+'name':NEW+'.LauncherSettingsActivity',ANDROID+'exported':'false',ANDROID+'screenOrientation':'landscape'})
     ET.SubElement(settings,'meta-data',{ANDROID+'name':'pico.vr.position',ANDROID+'value':'near'})
-    # The two original providers are clone-internal, not a substitute for PICO's privileged providers.
-    for el in app.findall('provider'):
-        if el.get(ANDROID+'name') in [OLD+'.datacache.webapp.WebAppProvider',OLD+'.datacache.backlist.HideListProvider']:
-            el.set(ANDROID+'exported','false')
+    # Only the system WebAppProvider implements the browser's external contract.
+    configure_providers(app, variant)
     for activity in app.findall('activity'):
         if activity.get(ANDROID+'name')==OLD+'.AllAppActivity':activity.set(ANDROID+'exported','true')
     assert original_components <= {(e.tag,e.get(ANDROID+'name')) for e in app if e.tag in ('activity','activity-alias','service','receiver','provider')}, 'Original component removed'
